@@ -1,11 +1,19 @@
-; Inno Setup script for Paperboy (Windows ARM64). Built by build-installer.ps1, which passes
-; AppVersion and PayloadDir on the command line.
+; Inno Setup script for Paperboy (Windows ARM64 or x64). Built by build-installer.ps1, which passes
+; AppVersion, PayloadDir and Arch (arm64 or x64) on the command line.
 
 #ifndef AppVersion
   #define AppVersion "1.0.1"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\build\installer-payload"
+#endif
+#ifndef Arch
+  #define Arch "arm64"
+#endif
+#if Arch == "x64"
+  #define InnoArch "x64compatible"
+#else
+  #define InnoArch "arm64"
 #endif
 
 [Setup]
@@ -22,11 +30,11 @@ DefaultDirName={autopf}\Paperboy
 DefaultGroupName=Paperboy
 DisableProgramGroupPage=yes
 DisableDirPage=auto
-ArchitecturesAllowed=arm64
-ArchitecturesInstallIn64BitMode=arm64
+ArchitecturesAllowed={#InnoArch}
+ArchitecturesInstallIn64BitMode={#InnoArch}
 MinVersion=10.0.17763
 OutputDir=..\build
-OutputBaseFilename=Paperboy-{#AppVersion}-arm64-setup
+OutputBaseFilename=Paperboy-{#AppVersion}-{#Arch}-setup
 SetupIconFile=..\Resources\AppIcon.ico
 UninstallDisplayIcon={app}\Paperboy.exe
 UninstallDisplayName=Paperboy

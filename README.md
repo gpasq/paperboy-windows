@@ -1,5 +1,7 @@
 # Paperboy for Windows
 
+**[Download Paperboy for Windows](https://www.tecnicl.com/paperboy/#download)** (x64 and Arm64 installers) from tecnicl.com.
+
 A Windows system tray app that shows Bing homepage images, from today's back to 2010, and sets any of them as your desktop wallpaper (in 4K where available). It's a port of the macOS menu bar app in `../paperboy`.
 
 ## Build & run

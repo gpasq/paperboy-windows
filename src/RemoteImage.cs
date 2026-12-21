@@ -10,7 +10,7 @@ using System.Windows.Media.Imaging;
 
 namespace Paperboy;
 
-/// Attached property that fills a Border's background with a web image (aspect-fill),
+/// Attached property that fills a Border's background with a web or local image (aspect-fill),
 /// showing the placeholder brush until it loads. Decoded images are kept in a small LRU cache.
 public static class RemoteImage
 {
@@ -73,7 +73,7 @@ public static class RemoteImage
         await gate.WaitAsync();
         try
         {
-            var bytes = await Net.Http.GetByteArrayAsync(url);
+            var bytes = url.IsFile ? await File.ReadAllBytesAsync(url.LocalPath) : await Net.Http.GetByteArrayAsync(url);
             return await Task.Run(() =>
             {
                 var bmp = new BitmapImage();

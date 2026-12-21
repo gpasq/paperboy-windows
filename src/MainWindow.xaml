@@ -27,6 +27,9 @@
                                  GroupName="Source" Checked="Source_Changed" />
                     <RadioButton x:Name="ArchiveTab" Style="{StaticResource Segment}" Content="Archive"
                                  GroupName="Source" Checked="Source_Changed" />
+                    <RadioButton x:Name="SavedTab" Style="{StaticResource Segment}" Content="Saved"
+                                 GroupName="Source" Checked="Source_Changed"
+                                 ToolTip="Wallpapers you've downloaded or set, from Pictures\Paperboy" />
                 </StackPanel>
             </Border>
             <Grid Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -125,7 +128,8 @@
             </ItemsControl>
             <local:Spinner x:Name="GridSpinner" Width="24" Height="24" Visibility="Collapsed" />
             <TextBlock x:Name="GridEmpty" Text="No images for this month" Foreground="{DynamicResource Fg2Brush}"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                       HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                       TextWrapping="Wrap" Margin="24,0" Visibility="Collapsed" />
         </Grid>
 
         <TextBlock x:Name="ErrorText" FontSize="12" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"

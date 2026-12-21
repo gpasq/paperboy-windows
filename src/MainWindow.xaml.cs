@@ -28,7 +28,7 @@ public sealed class ThumbItem : INotifyPropertyChanged
 /// The tray popup: the same view as Paperboy's menu bar window.
 public partial class MainWindow : Window
 {
-    enum Source { Recent, Archive }
+    enum Source { Recent, Archive, Saved }
 
     readonly WallpaperStore store;
     Source source = Source.Recent;
@@ -70,6 +70,8 @@ public partial class MainWindow : Window
         if (!IsVisible)
         {
             Left = Top = -32000;
+            // Pick up files added to or removed from the folder while the popup was closed.
+            if (source == Source.Saved) store.ScanSaved();
             Render();
             Show();
         }
@@ -127,6 +129,7 @@ public partial class MainWindow : Window
     List<BingImage> Shown()
     {
         if (source == Source.Recent) return store.Images;
+        if (source == Source.Saved) return store.Saved;
         if (!store.Archive.TryGetValue(year, out var all)) return new();
         if (month is not int m) return all;
         var prefix = $"{year:D4}{m:D2}";
@@ -166,12 +169,20 @@ public partial class MainWindow : Window
             PreviewDate.Text = current.Date?.ToString("MMM d, yyyy", CultureInfo.CurrentCulture) ?? "";
             BusySpinner.Visibility = store.BusyId == current.Id ? Visibility.Visible : Visibility.Collapsed;
             DownloadButton.IsEnabled = !store.IsDownloaded(current);
+            // Everything on the Saved tab is already downloaded.
+            DownloadButton.Visibility = source == Source.Saved ? Visibility.Collapsed : Visibility.Visible;
             ApplyButton.Content = store.ActiveId == current.Id ? "Active" : "Set as Wallpaper";
             ApplyButton.IsEnabled = store.BusyId == null;
         }
 
         // Grid: rebuild only when the list itself changes; otherwise just update the badges.
-        var key = (source, year, month, source == Source.Recent ? store.Images : store.Archive.GetValueOrDefault(year));
+        var list = source switch
+        {
+            Source.Recent => store.Images,
+            Source.Saved => store.Saved,
+            _ => store.Archive.GetValueOrDefault(year),
+        };
+        var key = (source, year, month, list);
         if (!Equals(key, shownKey))
         {
             shownKey = key;
@@ -186,8 +197,16 @@ public partial class MainWindow : Window
         }
         var loadingYear = source == Source.Archive && store.ArchiveLoadingYear == year;
         GridSpinner.Visibility = loadingYear ? Visibility.Visible : Visibility.Collapsed;
-        GridEmpty.Visibility = !loadingYear && source == Source.Archive && store.Archive.ContainsKey(year) && shown.Count == 0
-            ? Visibility.Visible : Visibility.Collapsed;
+        var empty = source switch
+        {
+            Source.Archive => !loadingYear && store.Archive.ContainsKey(year) && shown.Count == 0,
+            Source.Saved => shown.Count == 0,
+            _ => false,
+        };
+        GridEmpty.Text = source == Source.Saved
+            ? "No saved wallpapers yet. Images you download or set as your wallpaper show up here."
+            : "No images for this month";
+        GridEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
 
         // Error + toggles
         ErrorText.Text = store.ErrorMessage ?? "";
@@ -227,12 +246,19 @@ public partial class MainWindow : Window
     void Source_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsInitialized || ArchiveTab == null) return;
-        source = ArchiveTab.IsChecked == true ? Source.Archive : Source.Recent;
+        source = ArchiveTab.IsChecked == true ? Source.Archive
+               : SavedTab?.IsChecked == true ? Source.Saved
+               : Source.Recent;
+        if (source == Source.Saved) store.ScanSaved();
         Render();
         LoadArchiveIfNeeded();
     }
 
-    async void Refresh_Click(object sender, RoutedEventArgs e) => await store.RefreshAsync();
+    async void Refresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (source == Source.Saved) store.ScanSaved();
+        else await store.RefreshAsync();
+    }
 
     void Year_Click(object sender, RoutedEventArgs e)
     {

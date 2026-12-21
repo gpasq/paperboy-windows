@@ -27,6 +27,7 @@ Click the tray icon to open the popup, and click anywhere else (or press Esc) to
 
 - **Recent** tab: thumbnail grid of the last ~15 days of Bing images with title and caption
 - **Archive** tab: browse every Bing image back to 2010 by year and month, or hit shuffle for a random day
+- **Saved** tab: every image you've downloaded or set, read from `Pictures\Paperboy`, newest first. Works offline; pick one and hit Set as Wallpaper to switch back to it. Titles are kept in `%LOCALAPPDATA%\Paperboy\saved.json` (files saved before this feature fall back to a title from the file name until they show up in Recent or Archive)
 - **Set as Wallpaper** downloads the full-size image and applies it, filling every display
 - **Download** saves images to `%USERPROFILE%\Pictures\Paperboy`
 - **Automatically use today's image**: checks hourly and switches when Bing posts a new one

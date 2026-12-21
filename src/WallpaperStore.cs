@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -27,6 +30,10 @@ public sealed class WallpaperStore : INotifyPropertyChanged
 
     /// Archive images by year, loaded on demand.
     public Dictionary<int, List<BingImage>> Archive { get; } = new();
+
+    List<BingImage> saved = new();
+    /// Wallpapers already in the Paperboy folder, newest first.
+    public List<BingImage> Saved { get => saved; private set { saved = value; Changed(); } }
 
     int? archiveLoadingYear;
     public int? ArchiveLoadingYear { get => archiveLoadingYear; private set { archiveLoadingYear = value; Changed(); } }
@@ -85,6 +92,13 @@ public sealed class WallpaperStore : INotifyPropertyChanged
     /// %USERPROFILE%\Pictures\Paperboy
     public string Folder { get; }
 
+    /// Title and caption of each downloaded image, by id, so the Saved tab can show them offline.
+    sealed record SavedInfo(string Title, string Caption, string? FullUrl);
+    readonly string savedInfoPath;
+    readonly Dictionary<string, SavedInfo> savedInfo;
+    /// The names DownloadAsync gives files: yyyyMMdd-Slug.jpg
+    static readonly Regex SavedName = new(@"^(\d{8})-(.+)\.jpg$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     readonly DispatcherTimer timer;
     readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
 
@@ -92,6 +106,8 @@ public sealed class WallpaperStore : INotifyPropertyChanged
     {
         Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Paperboy");
         Directory.CreateDirectory(Folder);
+        savedInfoPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Paperboy", "saved.json");
+        savedInfo = LoadSavedInfo();
 
         using (var key = Registry.CurrentUser.OpenSubKey(SettingsKey))
         {
@@ -110,6 +126,7 @@ public sealed class WallpaperStore : INotifyPropertyChanged
 
     public void Start()
     {
+        ScanSaved();
         _ = RefreshAsync();
         timer.Start();
         // Re-apply to newly attached displays.
@@ -123,6 +140,7 @@ public sealed class WallpaperStore : INotifyPropertyChanged
         {
             Images = await BingService.FetchRecentAsync();
             ErrorMessage = null;
+            ScanSaved();
             if (AutoApplyLatest && Images.Count > 0 && Images[0].Id != ActiveId)
                 await ApplyAsync(Images[0]);
         }
@@ -145,6 +163,7 @@ public sealed class WallpaperStore : INotifyPropertyChanged
             Archive[year] = await ArchiveService.FetchYearAsync(year);
             ErrorMessage = null;
             Changed(nameof(Archive));
+            ScanSaved();
         }
         catch (Exception e)
         {
@@ -165,7 +184,17 @@ public sealed class WallpaperStore : INotifyPropertyChanged
     public async Task<string> DownloadAsync(BingImage image)
     {
         var dest = LocalPath(image);
-        if (File.Exists(dest)) return dest;
+        if (File.Exists(dest))
+        {
+            Remember(image);
+            return dest;
+        }
+        if (image.FullUrl.IsFile)
+        {
+            ScanSaved();
+            throw new FileNotFoundException("The saved file is no longer in the Paperboy folder.");
+        }
+        Directory.CreateDirectory(Folder);
         using var response = await Net.Http.GetAsync(image.FullUrl, HttpCompletionOption.ResponseHeadersRead);
         if (response.StatusCode != HttpStatusCode.OK)
             throw new HttpRequestException($"The server returned {(int)response.StatusCode}.");
@@ -173,8 +202,89 @@ public sealed class WallpaperStore : INotifyPropertyChanged
         await using (var file = File.Create(tmp))
             await response.Content.CopyToAsync(file);
         File.Move(tmp, dest, overwrite: true);
+        Remember(image);
         Changed(nameof(IsDownloaded));
+        ScanSaved();
         return dest;
+    }
+
+    // MARK: - Saved wallpapers
+
+    /// Re-reads the Paperboy folder. Only replaces Saved (and notifies) when something changed.
+    public void ScanSaved()
+    {
+        List<BingImage> found;
+        try
+        {
+            found = Directory.EnumerateFiles(Folder, "*.jpg")
+                .Select(SavedImage)
+                .Where(i => i != null)
+                .Select(i => i!)
+                .OrderByDescending(i => i.StartDate, StringComparer.Ordinal)
+                .ThenBy(i => i.Slug, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Missing or unreadable folder: show the empty state.
+            found = new();
+        }
+        if (found.Select(i => (i.Id, i.Title, i.Caption)).SequenceEqual(Saved.Select(i => (i.Id, i.Title, i.Caption)))) return;
+        Saved = found;
+    }
+
+    /// A BingImage for a file in the Paperboy folder, shown from the local file.
+    BingImage? SavedImage(string path)
+    {
+        var m = SavedName.Match(Path.GetFileName(path));
+        if (!m.Success) return null;
+        var startDate = m.Groups[1].Value;
+        var slug = m.Groups[2].Value;
+        var id = $"{startDate}-{slug}";
+        if (!savedInfo.TryGetValue(id, out var info))
+        {
+            // Saved before titles were recorded: use the feed's copy if it's loaded.
+            var known = Images.Concat(Archive.Values.SelectMany(a => a)).FirstOrDefault(i => i.Id == id);
+            if (known != null)
+            {
+                Remember(known);
+                info = savedInfo[id];
+            }
+        }
+        var file = new Uri(path);
+        return new BingImage(startDate, slug, info?.Title ?? SplitCamelCase(slug), info?.Caption ?? "",
+                             file, file, file);
+    }
+
+    /// "PeggysLighthouse" → "Peggys Lighthouse"
+    static string SplitCamelCase(string s) => Regex.Replace(s, @"(?<=[a-z0-9])(?=[A-Z])", " ");
+
+    void Remember(BingImage image)
+    {
+        if (image.FullUrl.IsFile || savedInfo.TryGetValue(image.Id, out var old) && old.Title == image.Title) return;
+        savedInfo[image.Id] = new SavedInfo(image.Title, image.Caption, image.FullUrl.ToString());
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(savedInfoPath)!);
+            File.WriteAllText(savedInfoPath, JsonSerializer.Serialize(savedInfo));
+        }
+        catch
+        {
+            // Titles are a nicety; the Saved tab falls back to the file name.
+        }
+    }
+
+    Dictionary<string, SavedInfo> LoadSavedInfo()
+    {
+        try
+        {
+            if (File.Exists(savedInfoPath))
+                return JsonSerializer.Deserialize<Dictionary<string, SavedInfo>>(File.ReadAllText(savedInfoPath)) ?? new();
+        }
+        catch
+        {
+        }
+        return new();
     }
 
     public async Task ApplyAsync(BingImage image)

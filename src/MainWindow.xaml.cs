@@ -28,9 +28,12 @@ public sealed class ThumbItem : INotifyPropertyChanged
 /// The tray popup: the same view as Paperboy's menu bar window.
 public partial class MainWindow : Window
 {
-    enum Source { Recent, Archive }
+    enum Source { Recent, Archive, Saved }
 
     readonly WallpaperStore store;
+    readonly Updater updater;
+    /// The update version the user closed the banner for; it stays reachable from the tray menu.
+    Version? dismissedUpdate;
     Source source = Source.Recent;
     int year = DateTime.Now.Year;
     /// 1–12, or null for the whole year.
@@ -45,11 +48,13 @@ public partial class MainWindow : Window
     object? shownKey;
     DateTime lastHidden;
 
-    public MainWindow(WallpaperStore store)
+    public MainWindow(WallpaperStore store, Updater updater)
     {
         this.store = store;
+        this.updater = updater;
         InitializeComponent();
         store.PropertyChanged += (_, _) => Render();
+        updater.PropertyChanged += (_, _) => Render();
         Deactivated += (_, _) => HidePopup();
         SizeChanged += (_, _) => { if (IsVisible) Position(); };
         SourceInitialized += (_, _) => RoundCorners();
@@ -70,6 +75,8 @@ public partial class MainWindow : Window
         if (!IsVisible)
         {
             Left = Top = -32000;
+            // Pick up files added to or removed from the folder while the popup was closed.
+            if (source == Source.Saved) store.ScanSaved();
             Render();
             Show();
         }
@@ -127,6 +134,7 @@ public partial class MainWindow : Window
     List<BingImage> Shown()
     {
         if (source == Source.Recent) return store.Images;
+        if (source == Source.Saved) return store.Saved;
         if (!store.Archive.TryGetValue(year, out var all)) return new();
         if (month is not int m) return all;
         var prefix = $"{year:D4}{m:D2}";
@@ -166,12 +174,20 @@ public partial class MainWindow : Window
             PreviewDate.Text = current.Date?.ToString("MMM d, yyyy", CultureInfo.CurrentCulture) ?? "";
             BusySpinner.Visibility = store.BusyId == current.Id ? Visibility.Visible : Visibility.Collapsed;
             DownloadButton.IsEnabled = !store.IsDownloaded(current);
+            // Everything on the Saved tab is already downloaded.
+            DownloadButton.Visibility = source == Source.Saved ? Visibility.Collapsed : Visibility.Visible;
             ApplyButton.Content = store.ActiveId == current.Id ? "Active" : "Set as Wallpaper";
             ApplyButton.IsEnabled = store.BusyId == null;
         }
 
         // Grid: rebuild only when the list itself changes; otherwise just update the badges.
-        var key = (source, year, month, source == Source.Recent ? store.Images : store.Archive.GetValueOrDefault(year));
+        var list = source switch
+        {
+            Source.Recent => store.Images,
+            Source.Saved => store.Saved,
+            _ => store.Archive.GetValueOrDefault(year),
+        };
+        var key = (source, year, month, list);
         if (!Equals(key, shownKey))
         {
             shownKey = key;
@@ -186,14 +202,48 @@ public partial class MainWindow : Window
         }
         var loadingYear = source == Source.Archive && store.ArchiveLoadingYear == year;
         GridSpinner.Visibility = loadingYear ? Visibility.Visible : Visibility.Collapsed;
-        GridEmpty.Visibility = !loadingYear && source == Source.Archive && store.Archive.ContainsKey(year) && shown.Count == 0
-            ? Visibility.Visible : Visibility.Collapsed;
+        var empty = source switch
+        {
+            Source.Archive => !loadingYear && store.Archive.ContainsKey(year) && shown.Count == 0,
+            Source.Saved => shown.Count == 0,
+            _ => false,
+        };
+        GridEmpty.Text = source == Source.Saved
+            ? "No saved wallpapers yet. Images you download or set as your wallpaper show up here."
+            : "No images for this month";
+        GridEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
 
         // Error + toggles
         ErrorText.Text = store.ErrorMessage ?? "";
         ErrorText.Visibility = store.ErrorMessage != null ? Visibility.Visible : Visibility.Collapsed;
         AutoApplyCheck.IsChecked = store.AutoApplyLatest;
         LaunchCheck.IsChecked = store.LaunchAtLogin;
+        AutoUpdateCheck.IsChecked = updater.AutoCheck;
+
+        RenderUpdate();
+    }
+
+    void RenderUpdate()
+    {
+        var update = updater.Available;
+        var offer = update != null && !Equals(update.Version, dismissedUpdate);
+        UpdateBanner.Visibility = offer || updater.Status != null ? Visibility.Visible : Visibility.Collapsed;
+        if (updater.IsInstalling || !offer)
+        {
+            UpdateTitle.Text = updater.Status ?? "";
+            UpdateText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            UpdateTitle.Text = $"Paperboy {update!.DisplayVersion} is available";
+            UpdateText.Text = updater.Status ?? update.Notes ?? $"You have {Updater.CurrentDisplayVersion}.";
+            UpdateText.Visibility = Visibility.Visible;
+        }
+        UpdateInstallButton.Visibility = offer && !updater.IsInstalling ? Visibility.Visible : Visibility.Collapsed;
+        UpdateDismissButton.Visibility = updater.IsInstalling || updater.IsChecking ? Visibility.Collapsed : Visibility.Visible;
+        UpdateProgress.Visibility = updater.IsInstalling ? Visibility.Visible : Visibility.Collapsed;
+        UpdateProgress.Value = updater.Progress;
+        CheckUpdatesButton.IsEnabled = !updater.IsChecking && !updater.IsInstalling;
     }
 
     void ScrollToTop()
@@ -227,12 +277,19 @@ public partial class MainWindow : Window
     void Source_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsInitialized || ArchiveTab == null) return;
-        source = ArchiveTab.IsChecked == true ? Source.Archive : Source.Recent;
+        source = ArchiveTab.IsChecked == true ? Source.Archive
+               : SavedTab?.IsChecked == true ? Source.Saved
+               : Source.Recent;
+        if (source == Source.Saved) store.ScanSaved();
         Render();
         LoadArchiveIfNeeded();
     }
 
-    async void Refresh_Click(object sender, RoutedEventArgs e) => await store.RefreshAsync();
+    async void Refresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (source == Source.Saved) store.ScanSaved();
+        else await store.RefreshAsync();
+    }
 
     void Year_Click(object sender, RoutedEventArgs e)
     {
@@ -302,6 +359,32 @@ public partial class MainWindow : Window
     void AutoApply_Click(object sender, RoutedEventArgs e) => store.AutoApplyLatest = AutoApplyCheck.IsChecked == true;
 
     void Launch_Click(object sender, RoutedEventArgs e) => store.LaunchAtLogin = LaunchCheck.IsChecked == true;
+
+    void AutoUpdate_Click(object sender, RoutedEventArgs e) => updater.AutoCheck = AutoUpdateCheck.IsChecked == true;
+
+    void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        dismissedUpdate = null;
+        _ = updater.CheckAsync(userInitiated: true);
+    }
+
+    /// From the tray menu: open the popup on the update banner, checking first if nothing is known yet.
+    public void ShowUpdates()
+    {
+        dismissedUpdate = null;
+        ShowPopup();
+        if (updater.Available == null) _ = updater.CheckAsync(userInitiated: true);
+        else Render();
+    }
+
+    void UpdateInstall_Click(object sender, RoutedEventArgs e) => _ = updater.InstallAsync();
+
+    void UpdateDismiss_Click(object sender, RoutedEventArgs e)
+    {
+        if (updater.Status != null) updater.DismissStatus();
+        else dismissedUpdate = updater.Available?.Version;
+        Render();
+    }
 
     void OpenFolder_Click(object sender, RoutedEventArgs e)
     {

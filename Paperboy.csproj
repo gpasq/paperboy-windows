@@ -13,7 +13,7 @@
     <AssemblyName>Paperboy</AssemblyName>
     <ApplicationIcon>Resources\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Product>Paperboy</Product>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- WPF reads DPI awareness from app.manifest; this WinForms analyzer warning does not apply. -->

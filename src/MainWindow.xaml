@@ -27,6 +27,9 @@
                                  GroupName="Source" Checked="Source_Changed" />
                     <RadioButton x:Name="ArchiveTab" Style="{StaticResource Segment}" Content="Archive"
                                  GroupName="Source" Checked="Source_Changed" />
+                    <RadioButton x:Name="SavedTab" Style="{StaticResource Segment}" Content="Saved"
+                                 GroupName="Source" Checked="Source_Changed"
+                                 ToolTip="Wallpapers you've downloaded or set, from Pictures\Paperboy" />
                 </StackPanel>
             </Border>
             <Grid Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -125,20 +128,56 @@
             </ItemsControl>
             <local:Spinner x:Name="GridSpinner" Width="24" Height="24" Visibility="Collapsed" />
             <TextBlock x:Name="GridEmpty" Text="No images for this month" Foreground="{DynamicResource Fg2Brush}"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                       HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                       TextWrapping="Wrap" Margin="24,0" Visibility="Collapsed" />
         </Grid>
 
         <TextBlock x:Name="ErrorText" FontSize="12" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
                    Margin="0,0,0,10" Visibility="Collapsed" />
 
+        <!-- Update banner: a new version, a manual check's result, or download progress. -->
+        <Border x:Name="UpdateBanner" Background="{DynamicResource PlaceholderBrush}" CornerRadius="6"
+                Padding="10,8" Margin="0,0,0,10" Visibility="Collapsed">
+            <StackPanel>
+                <DockPanel>
+                    <StackPanel x:Name="UpdateButtons" DockPanel.Dock="Right" Orientation="Horizontal"
+                                VerticalAlignment="Center" Margin="8,0,0,0">
+                        <Button x:Name="UpdateInstallButton" Style="{StaticResource AccentButton}" Content="Install"
+                                Click="UpdateInstall_Click" />
+                        <Button x:Name="UpdateDismissButton" Style="{StaticResource IconButton}" Content="&#xE711;"
+                                FontSize="10" Margin="4,0,0,0" ToolTip="Dismiss" Click="UpdateDismiss_Click" />
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="UpdateTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="UpdateText" FontSize="12" Foreground="{DynamicResource Fg2Brush}"
+                                   TextWrapping="Wrap" Margin="0,2,0,0" MaxHeight="48" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DockPanel>
+                <ProgressBar x:Name="UpdateProgress" Height="4" Maximum="1" Margin="0,8,0,0" Visibility="Collapsed">
+                    <ProgressBar.Template>
+                        <ControlTemplate TargetType="ProgressBar">
+                            <Grid>
+                                <Border x:Name="PART_Track" Background="{DynamicResource LineBrush}" CornerRadius="2" />
+                                <Border x:Name="PART_Indicator" Background="{DynamicResource AccentBrush}" CornerRadius="2"
+                                        HorizontalAlignment="Left" />
+                            </Grid>
+                        </ControlTemplate>
+                    </ProgressBar.Template>
+                </ProgressBar>
+            </StackPanel>
+        </Border>
+
         <Rectangle Height="1" Fill="{DynamicResource LineBrush}" Margin="0,0,0,10" />
 
         <CheckBox x:Name="AutoApplyCheck" Content="Automatically use today's image" Margin="0,0,0,8"
                   Click="AutoApply_Click" />
-        <CheckBox x:Name="LaunchCheck" Content="Launch at login" Margin="0,0,0,10" Click="Launch_Click" />
+        <CheckBox x:Name="LaunchCheck" Content="Launch at login" Margin="0,0,0,8" Click="Launch_Click" />
+        <CheckBox x:Name="AutoUpdateCheck" Content="Check for updates automatically" Margin="0,0,0,10"
+                  Click="AutoUpdate_Click" />
 
         <DockPanel>
             <Button Content="Open Folder" Click="OpenFolder_Click" />
+            <Button x:Name="CheckUpdatesButton" Content="Check for Updates" Margin="8,0,0,0" Click="CheckUpdates_Click" />
             <Button Content="Quit" HorizontalAlignment="Right" ToolTip="Ctrl+Q" Click="Quit_Click" />
         </DockPanel>
     </StackPanel>

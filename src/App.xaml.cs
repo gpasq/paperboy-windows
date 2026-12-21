@@ -16,6 +16,7 @@ public partial class App : Application
     Forms.NotifyIcon? tray;
     MainWindow? popup;
     WallpaperStore? store;
+    Updater? updater;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -43,11 +44,18 @@ public partial class App : Application
         };
 
         store = new WallpaperStore();
-        popup = new MainWindow(store);
+        updater = new Updater(Quit);
+        popup = new MainWindow(store, updater);
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open Paperboy", null, (_, _) => popup.ShowPopup());
         menu.Items.Add("Refresh", null, async (_, _) => await store.RefreshAsync());
+        var updateItem = menu.Items.Add("Check for Updates…", null, (_, _) => popup.ShowUpdates());
+        menu.Opening += (_, _) =>
+        {
+            updateItem.Text = updater.Available is { } u ? $"Update to {u.DisplayVersion}…" : "Check for Updates…";
+            updateItem.Enabled = !updater.IsInstalling;
+        };
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit Paperboy", null, (_, _) => Quit());
 
@@ -63,7 +71,18 @@ public partial class App : Application
             if (args.Button == Forms.MouseButtons.Left) popup.Toggle();
         };
 
+        // A new version found in the background: say so once, and open the popup's Install banner on click.
+        updater.Found += update =>
+        {
+            tray.BalloonTipTitle = $"Paperboy {update.DisplayVersion} is available";
+            tray.BalloonTipText = "Click to install it.";
+            tray.BalloonTipIcon = Forms.ToolTipIcon.None;
+            tray.ShowBalloonTip(10000);
+        };
+        tray.BalloonTipClicked += (_, _) => popup.ShowPopup();
+
         store.Start();
+        updater.Start();
     }
 
     static System.Drawing.Icon LoadTrayIcon()

@@ -1,0 +1,15 @@
+{
+  "version": "1.0.2",
+  "notes": "Archive tab scrolls more smoothly. Saved tab shows titles offline.",
+  "url": "https://www.tecnicl.com/paperboy/",
+  "installers": {
+    "arm64": {
+      "url": "https://www.tecnicl.com/paperboy/downloads/Paperboy-1.0.2-arm64-setup.exe",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "x64": {
+      "url": "https://www.tecnicl.com/paperboy/downloads/Paperboy-1.0.2-x64-setup.exe",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  }
+}

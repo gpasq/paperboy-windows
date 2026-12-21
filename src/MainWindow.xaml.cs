@@ -31,6 +31,9 @@ public partial class MainWindow : Window
     enum Source { Recent, Archive, Saved }
 
     readonly WallpaperStore store;
+    readonly Updater updater;
+    /// The update version the user closed the banner for; it stays reachable from the tray menu.
+    Version? dismissedUpdate;
     Source source = Source.Recent;
     int year = DateTime.Now.Year;
     /// 1–12, or null for the whole year.
@@ -45,11 +48,13 @@ public partial class MainWindow : Window
     object? shownKey;
     DateTime lastHidden;
 
-    public MainWindow(WallpaperStore store)
+    public MainWindow(WallpaperStore store, Updater updater)
     {
         this.store = store;
+        this.updater = updater;
         InitializeComponent();
         store.PropertyChanged += (_, _) => Render();
+        updater.PropertyChanged += (_, _) => Render();
         Deactivated += (_, _) => HidePopup();
         SizeChanged += (_, _) => { if (IsVisible) Position(); };
         SourceInitialized += (_, _) => RoundCorners();
@@ -213,6 +218,32 @@ public partial class MainWindow : Window
         ErrorText.Visibility = store.ErrorMessage != null ? Visibility.Visible : Visibility.Collapsed;
         AutoApplyCheck.IsChecked = store.AutoApplyLatest;
         LaunchCheck.IsChecked = store.LaunchAtLogin;
+        AutoUpdateCheck.IsChecked = updater.AutoCheck;
+
+        RenderUpdate();
+    }
+
+    void RenderUpdate()
+    {
+        var update = updater.Available;
+        var offer = update != null && !Equals(update.Version, dismissedUpdate);
+        UpdateBanner.Visibility = offer || updater.Status != null ? Visibility.Visible : Visibility.Collapsed;
+        if (updater.IsInstalling || !offer)
+        {
+            UpdateTitle.Text = updater.Status ?? "";
+            UpdateText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            UpdateTitle.Text = $"Paperboy {update!.DisplayVersion} is available";
+            UpdateText.Text = updater.Status ?? update.Notes ?? $"You have {Updater.CurrentDisplayVersion}.";
+            UpdateText.Visibility = Visibility.Visible;
+        }
+        UpdateInstallButton.Visibility = offer && !updater.IsInstalling ? Visibility.Visible : Visibility.Collapsed;
+        UpdateDismissButton.Visibility = updater.IsInstalling || updater.IsChecking ? Visibility.Collapsed : Visibility.Visible;
+        UpdateProgress.Visibility = updater.IsInstalling ? Visibility.Visible : Visibility.Collapsed;
+        UpdateProgress.Value = updater.Progress;
+        CheckUpdatesButton.IsEnabled = !updater.IsChecking && !updater.IsInstalling;
     }
 
     void ScrollToTop()
@@ -328,6 +359,32 @@ public partial class MainWindow : Window
     void AutoApply_Click(object sender, RoutedEventArgs e) => store.AutoApplyLatest = AutoApplyCheck.IsChecked == true;
 
     void Launch_Click(object sender, RoutedEventArgs e) => store.LaunchAtLogin = LaunchCheck.IsChecked == true;
+
+    void AutoUpdate_Click(object sender, RoutedEventArgs e) => updater.AutoCheck = AutoUpdateCheck.IsChecked == true;
+
+    void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        dismissedUpdate = null;
+        _ = updater.CheckAsync(userInitiated: true);
+    }
+
+    /// From the tray menu: open the popup on the update banner, checking first if nothing is known yet.
+    public void ShowUpdates()
+    {
+        dismissedUpdate = null;
+        ShowPopup();
+        if (updater.Available == null) _ = updater.CheckAsync(userInitiated: true);
+        else Render();
+    }
+
+    void UpdateInstall_Click(object sender, RoutedEventArgs e) => _ = updater.InstallAsync();
+
+    void UpdateDismiss_Click(object sender, RoutedEventArgs e)
+    {
+        if (updater.Status != null) updater.DismissStatus();
+        else dismissedUpdate = updater.Available?.Version;
+        Render();
+    }
 
     void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
